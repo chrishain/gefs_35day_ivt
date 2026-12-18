@@ -3,7 +3,8 @@
 Computes Integrated Vapor Transport (IVT) from the
 [dynamical.org NOAA GEFS 35-day, 0.5deg forecast](https://dynamical.org/catalog/noaa-gefs-forecast-35-day-0-5-degree-virtual/),
 for every ensemble member, every 6 hours, over a North America domain, and
-writes the result to NetCDF for downstream plotting.
+writes the result to NetCDF for downstream plotting. `ar_objects.py` then
+detects discrete atmospheric river (AR) objects from that IVT field.
 
 ## Methodology
 
@@ -29,7 +30,8 @@ this dataset's icechunk v2 repository format).
 
 ```bash
 python3.12 -m venv .venv
-./.venv/bin/pip install "icechunk>=2.5" xarray "zarr>=3" netCDF4 numpy dask pystac gribberish
+./.venv/bin/pip install "icechunk>=2.5" xarray "zarr>=3" netCDF4 numpy dask pystac gribberish \
+    scipy scikit-image pandas
 ```
 
 ## Usage
@@ -61,6 +63,39 @@ For a quick smoke test before a full run:
 ```bash
 ./.venv/bin/python compute_ivt.py --members 0,1 --max-lead-hours 24 --concurrency 2 -o output/test.nc
 ```
+
+## AR object detection (`ar_objects.py`)
+
+Turns the gridded IVT field into discrete atmospheric river objects per
+`(ensemble_member, lead_time)` slice, following the general approach of
+Guan & Waliser (2015) and similar AR-detection literature:
+
+1. Binary mask: `ivt >= --ivt-threshold` (default 250 kg/m/s).
+2. Label 8-connected regions.
+3. For each region, compute area (cos(latitude)-weighted), a skeleton-based
+   length (longest shortest-path through the region's medial-axis skeleton,
+   using haversine-distance edge weights — this correctly handles curved
+   rivers, unlike a bounding-box length), width = area/length, aspect ratio,
+   and the fraction of cells with poleward (northward) transport.
+4. Keep the region only if `length_km >= --min-length-km` (2000),
+   `aspect_ratio >= --min-aspect-ratio` (2.0), and
+   `poleward_fraction >= --min-poleward-fraction` (0.5).
+5. Kept regions get a globally unique ID written to a label raster, plus a
+   row in a companion properties table (length, width, area, aspect ratio,
+   max/mean IVT, a `strong` flag at `--strong-threshold`, default 500 kg/m/s,
+   centroid).
+
+```bash
+./.venv/bin/python ar_objects.py --input output/gefs_ivt_na_<init_time>Z.nc
+```
+
+Outputs (derived from `--input` by default, override with `--output-raster`
+/ `--output-table`):
+
+- `<input>_ar_objects.nc`: `ar_object_id` on the same
+  `(ensemble_member, lead_time, latitude, longitude)` grid as the input
+  (0 = no object).
+- `<input>_ar_objects.csv`: one row per kept object.
 
 ## Cost/performance notes
 

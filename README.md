@@ -171,6 +171,28 @@ west.
 `--start-day`/`--end-day` (default 0/15) select the plotted forecast
 lead-time range in days.
 
+**`plot_coastal_landfall.py`** -- coastal AR landfall probability: latitude
+(y, position along the coast) x forecast day (x), colored by the
+probability of an AR object right at the coastline (not just somewhere in a
+longitude band, like the Hovmoeller):
+
+```bash
+./.venv/bin/python plot_coastal_landfall.py \
+    --ar-objects output/gefs_ivt_na_<init_time>Z_ar_objects.nc \
+    --lat-min 30 --lat-max 55 --lon-min -170 --lon-max -100 \
+    --start-day 0 --end-day 10
+```
+
+For each latitude row in the dataset, the nearest Natural Earth coastline
+vertices (within that row's grid-spacing window, subject to
+`--coastline-lon-min`/`--lon-min`/`--lon-max`) give a coastal longitude; the
+nearest dataset gridpoint to that longitude is the "coast point" sampled for
+that row. Rows with no nearby coastline (gaps, open ocean) are left blank.
+For each forecast day, per member, landfall is true if *any* six-hourly step
+that day shows an AR object at the coast point; probability is the fraction
+of members where that's true. Also supports `--strong-only`/`--table` and
+`--cmap`.
+
 ## Cost/performance notes
 
 The dataset is a virtual zarr store where every

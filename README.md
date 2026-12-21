@@ -137,6 +137,25 @@ Gridpoints with 0% probability are left unfilled (transparent) rather than
 colored with the ramp's lightest step, so "no member shows an AR here" reads
 as blank map background instead of a flat colored wash.
 
+**`plot_hovmoller.py`** -- Hovmoeller diagram (lead time x longitude) of
+ensemble AR probability within a chosen latitude band, a good way to see a
+lot of the 35-day forecast at once (propagation/persistence of AR activity
+across the whole domain):
+
+```bash
+./.venv/bin/python plot_hovmoller.py \
+    --ar-objects output/gefs_ivt_na_<init_time>Z_ar_objects.nc \
+    --lat-min 30 --lat-max 55
+```
+
+For each (lead_time, longitude), probability = the fraction of members with
+an AR object present at *any* latitude within `--lat-min`/`--lat-max`
+(default 30-55N, a Pacific Northwest/California AR-corridor band -- pick a
+band matching the region you care about, since too wide a band mixes
+tropical and midlatitude signals and washes out the structure). Also
+supports `--strong-only`/`--table` and `--cmap`, and `--mark-longitude` to
+draw reference vertical lines (e.g. a coastline).
+
 ## Cost/performance notes
 
 The dataset is a virtual zarr store where every

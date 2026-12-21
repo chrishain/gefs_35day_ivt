@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import os
 
+import cartopy.io.shapereader as shpreader
 import matplotlib
 
 matplotlib.use("Agg")
@@ -32,6 +33,26 @@ PROB_CMAP = LinearSegmentedColormap.from_list(
     "prob_blue",
     ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"],
 )
+COASTLINE_MARK_COLOR = "#f47230"  # categorical slot 2 (orange) -- contrasts with blue fill
+
+
+def mean_coastline_longitude(lat_min, lat_max, lon_min, lon_max, resolution="50m"):
+    """Mean longitude of Natural Earth coastline vertices falling inside the
+    given lat/lon box. Restricting to the box (not just the latitude band)
+    avoids averaging in unrelated coastlines elsewhere at the same latitude.
+    """
+    path = shpreader.natural_earth(resolution=resolution, category="physical", name="coastline")
+    reader = shpreader.Reader(path)
+    lons = []
+    for geom in reader.geometries():
+        parts = geom.geoms if geom.geom_type.startswith("Multi") else [geom]
+        for part in parts:
+            for lon, lat in part.coords:
+                if lat_min <= lat <= lat_max and lon_min <= lon <= lon_max:
+                    lons.append(lon)
+    if not lons:
+        return None
+    return float(np.mean(lons))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,11 +60,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ar-objects", required=True, help="AR objects NetCDF from ar_objects.py")
     p.add_argument("--lat-min", type=float, default=30.0, help="AR-corridor latitude band, south edge")
     p.add_argument("--lat-max", type=float, default=55.0, help="AR-corridor latitude band, north edge")
+    p.add_argument("--lon-min", type=float, default=None, help="longitude range to plot (default: full dataset extent)")
+    p.add_argument("--lon-max", type=float, default=None, help="longitude range to plot (default: full dataset extent)")
     p.add_argument("--strong-only", action="store_true", help="use only objects flagged strong in the table")
     p.add_argument("--table", default=None, help="properties CSV; required with --strong-only")
     p.add_argument(
         "--mark-longitude", type=float, nargs="+", default=None,
-        help="optional reference longitude(s) to draw as vertical dashed lines (e.g. a coastline)",
+        help="optional reference longitude(s) to draw as vertical dashed lines",
+    )
+    p.add_argument(
+        "--mark-coastline", action="store_true",
+        help="compute and draw the mean coastline longitude within the lat/lon box "
+        "(Natural Earth coastline vertices averaged over --lat-min/--lat-max x the plotted longitude range)",
     )
     p.add_argument(
         "--cmap", default=None,
@@ -58,12 +86,21 @@ def main(argv=None):
 
     ds = xr.open_dataset(args.ar_objects)
 
+    lon_min = args.lon_min if args.lon_min is not None else float(ds["longitude"].min())
+    lon_max = args.lon_max if args.lon_max is not None else float(ds["longitude"].max())
+
     lat_slice = slice(args.lat_max, args.lat_min)  # latitude is descending in these files
-    obj = ds["ar_object_id"].sel(latitude=lat_slice)  # (member, lead_time, latitude, longitude)
+    lon_slice = slice(lon_min, lon_max)  # longitude is ascending in these files
+    obj = ds["ar_object_id"].sel(latitude=lat_slice, longitude=lon_slice)  # (member, lead_time, latitude, longitude)
     if obj.sizes["latitude"] == 0:
         raise ValueError(
             f"No latitude rows in [{args.lat_min}, {args.lat_max}] -- check the band "
             f"against the dataset's range [{float(ds['latitude'].min())}, {float(ds['latitude'].max())}]."
+        )
+    if obj.sizes["longitude"] == 0:
+        raise ValueError(
+            f"No longitude columns in [{lon_min}, {lon_max}] -- check the range "
+            f"against the dataset's range [{float(ds['longitude'].min())}, {float(ds['longitude'].max())}]."
         )
 
     present = obj.values > 0
@@ -86,7 +123,7 @@ def main(argv=None):
     probability_pct = np.where(probability_pct > 0, probability_pct, np.nan)
 
     lead_hours = ds["lead_time"].values / np.timedelta64(1, "h")
-    longitude = ds["longitude"].values
+    longitude = obj["longitude"].values
     init_time = np.datetime_as_string(ds["init_time"].values, unit="h")
     n_members = ds.sizes["ensemble_member"]
 
@@ -97,9 +134,27 @@ def main(argv=None):
     cbar = fig.colorbar(mesh, ax=ax, orientation="vertical", pad=0.02)
     cbar.set_label("AR probability (% of members)")
 
+    legend_handles = []
     if args.mark_longitude:
         for lon in args.mark_longitude:
             ax.axvline(lon, color="#666666", linestyle="--", linewidth=1.0)
+
+    if args.mark_coastline:
+        coast_lon = mean_coastline_longitude(args.lat_min, args.lat_max, lon_min, lon_max)
+        if coast_lon is None:
+            print(
+                f"No coastline found in [{args.lat_min}, {args.lat_max}]N x "
+                f"[{lon_min}, {lon_max}]E -- skipping --mark-coastline.",
+                flush=True,
+            )
+        else:
+            print(f"Mean coastline longitude in band: {coast_lon:.2f}", flush=True)
+            line = ax.axvline(coast_lon, color=COASTLINE_MARK_COLOR, linestyle="-", linewidth=1.5)
+            legend_handles.append(line)
+            line.set_label(f"mean coastline lon ({coast_lon:.1f}°)")
+
+    if legend_handles:
+        ax.legend(handles=legend_handles, loc="upper right", frameon=True, fontsize=9)
 
     ax.invert_yaxis()  # lead time increases downward, init at top
     ax.set_xlabel("Longitude")

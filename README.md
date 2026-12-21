@@ -152,9 +152,18 @@ For each (lead_time, longitude), probability = the fraction of members with
 an AR object present at *any* latitude within `--lat-min`/`--lat-max`
 (default 30-55N, a Pacific Northwest/California AR-corridor band -- pick a
 band matching the region you care about, since too wide a band mixes
-tropical and midlatitude signals and washes out the structure). Also
-supports `--strong-only`/`--table` and `--cmap`, and `--mark-longitude` to
-draw reference vertical lines (e.g. a coastline).
+tropical and midlatitude signals and washes out the structure). `--lon-min`/
+`--lon-max` restrict the plotted longitude range (default: the full dataset
+extent). Also supports `--strong-only`/`--table` and `--cmap`.
+
+`--mark-longitude <lon> [<lon> ...]` draws manual reference vertical lines.
+`--mark-coastline` instead computes one automatically: the mean longitude of
+Natural Earth coastline vertices falling inside the `--lat-min`/`--lat-max` x
+plotted-longitude box (so it only picks up the coastline you actually care
+about, not an unrelated one at the same latitude elsewhere in the world) --
+widening the latitude band or longitude range changes which stretch of
+coastline gets averaged, so a very wide box (e.g. including the Aleutians)
+will pull the mean further west than a tighter one.
 
 ## Cost/performance notes
 

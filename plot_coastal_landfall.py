@@ -107,14 +107,18 @@ def regions_by_latitude(latitudes, coast_lon, countries, resolution="50m"):
 
 def region_segments(latitudes, names):
     """Collapse per-row region names into contiguous (name, lat_start, lat_end)
-    segments, in row order. Rows with name=None (no coastline) break a
-    segment but aren't themselves returned as segments.
+    segments, in row order. Rows with name=None (no coastline -- a gap row,
+    not a different region) are skipped rather than breaking a segment, so a
+    brief gap between two rows of the *same* region doesn't split it into two
+    segments with a spurious boundary line and duplicate label.
     """
     segments = []
     seg_name = None
     seg_start = None
     seg_end = None
     for lat, name in zip(latitudes, names):
+        if name is None:
+            continue
         if name != seg_name:
             if seg_name is not None:
                 segments.append((seg_name, seg_start, seg_end))

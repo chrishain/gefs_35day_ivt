@@ -193,6 +193,15 @@ that day shows an AR object at the coast point; probability is the fraction
 of members where that's true. Also supports `--strong-only`/`--table` and
 `--cmap`.
 
+`--mark-regions` labels the latitude axis with the US/Canadian state or
+province nearest each coastal sample point (Natural Earth
+`admin_1_states_provinces`, nearest-polygon match rather than strict
+point-in-polygon, since a coastline vertex sits exactly on a region boundary
+where inside/outside is ambiguous), with dashed horizontal lines at the
+boundaries between them. `--region-countries` (default `"United States of
+America,Canada"`) sets which countries' admin_1 polygons are matched
+against.
+
 ## Cost/performance notes
 
 The dataset is a virtual zarr store where every

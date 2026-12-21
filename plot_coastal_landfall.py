@@ -16,6 +16,10 @@ For each forecast day (00-24h, 24-48h, ...), per member, "landfall" is true
 if ANY six-hourly step that day shows an AR object at the coast point;
 probability = the fraction of members where that's true.
 
+--mark-regions labels the latitude axis with the US/Canadian state or
+province nearest each coastal sample point (Natural Earth
+admin_1_states_provinces), with dashed lines at the boundaries between them.
+
 Color: single-hue sequential blue ramp (same validated palette as the other
 plotting scripts) by default; pass --cmap for a different matplotlib
 colormap.
@@ -33,6 +37,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import shapely.geometry as sgeom
 import xarray as xr
 from matplotlib.colors import LinearSegmentedColormap
 
@@ -40,6 +45,7 @@ PROB_CMAP = LinearSegmentedColormap.from_list(
     "prob_blue",
     ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"],
 )
+REGION_LINE_COLOR = "#666666"
 
 
 def coast_lon_by_latitude(latitudes, lat_min, lat_max, lon_min, lon_max, resolution="50m"):
@@ -76,6 +82,50 @@ def coast_lon_by_latitude(latitudes, lat_min, lat_max, lon_min, lon_max, resolut
     return coast_lon
 
 
+def regions_by_latitude(latitudes, coast_lon, countries, resolution="50m"):
+    """Name (Natural Earth 'name' attribute) of the admin_1 state/province
+    polygon nearest each (lat, coast_lon) point, restricted to `countries`
+    (matched against the 'admin' attribute). None where coast_lon is NaN.
+
+    Nearest-polygon (rather than strict point-in-polygon) is used because a
+    coastline vertex sits exactly on a region boundary, where "inside vs.
+    outside" is ambiguous; nearest distance has no such edge case.
+    """
+    path = shpreader.natural_earth(resolution=resolution, category="cultural", name="admin_1_states_provinces")
+    reader = shpreader.Reader(path)
+    candidates = [r for r in reader.records() if r.attributes.get("admin") in countries]
+
+    names = [None] * len(latitudes)
+    for i, (lat, lon) in enumerate(zip(latitudes, coast_lon)):
+        if not np.isfinite(lon):
+            continue
+        pt = sgeom.Point(lon, lat)
+        best = min(candidates, key=lambda r: r.geometry.distance(pt))
+        names[i] = best.attributes.get("name")
+    return names
+
+
+def region_segments(latitudes, names):
+    """Collapse per-row region names into contiguous (name, lat_start, lat_end)
+    segments, in row order. Rows with name=None (no coastline) break a
+    segment but aren't themselves returned as segments.
+    """
+    segments = []
+    seg_name = None
+    seg_start = None
+    seg_end = None
+    for lat, name in zip(latitudes, names):
+        if name != seg_name:
+            if seg_name is not None:
+                segments.append((seg_name, seg_start, seg_end))
+            seg_name = name
+            seg_start = lat
+        seg_end = lat
+    if seg_name is not None:
+        segments.append((seg_name, seg_start, seg_end))
+    return segments
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--ar-objects", required=True, help="AR objects NetCDF from ar_objects.py")
@@ -90,6 +140,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--start-day", type=float, default=0.0, help="forecast range to plot, in days")
     p.add_argument("--end-day", type=float, default=15.0, help="forecast range to plot, in days")
+    p.add_argument(
+        "--mark-regions", action="store_true",
+        help="label the latitude axis with the US/Canadian state or province at each "
+        "coastal sample point (Natural Earth admin_1_states_provinces)",
+    )
+    p.add_argument(
+        "--region-countries", default="United States of America,Canada",
+        help="comma-separated country names to match against for --mark-regions "
+        "(default: 'United States of America,Canada')",
+    )
     p.add_argument("--strong-only", action="store_true", help="use only objects flagged strong in the table")
     p.add_argument("--table", default=None, help="properties CSV; required with --strong-only")
     p.add_argument(
@@ -124,6 +184,12 @@ def main(argv=None):
     print(f"  {n_valid}/{len(latitudes)} latitude rows have a nearby coastline point.", flush=True)
     if n_valid == 0:
         raise ValueError("No coastline found anywhere in the given lat/lon box.")
+
+    region_segs = []
+    if args.mark_regions:
+        countries = tuple(c.strip() for c in args.region_countries.split(","))
+        region_names = regions_by_latitude(latitudes, coast_lon, countries)
+        region_segs = region_segments(latitudes, region_names)
 
     # nearest dataset gridpoint longitude for each valid row
     longitude_grid = ds["longitude"].values
@@ -178,6 +244,22 @@ def main(argv=None):
     mesh = ax.pcolormesh(days, latitudes, probability_pct, cmap=cmap, vmin=0, vmax=100, shading="auto")
     cbar = fig.colorbar(mesh, ax=ax, orientation="vertical", pad=0.02)
     cbar.set_label("AR landfall probability (% of members)")
+
+    if region_segs:
+        # boundary line at the midpoint between adjacent segments' edges;
+        # outer edges of the first/last segment use the plot's own y-limits
+        for i, (name, lat_start, lat_end) in enumerate(region_segs):
+            if i > 0:
+                prev_edge = region_segs[i - 1][2]
+                boundary = (prev_edge + lat_start) / 2.0
+                ax.axhline(boundary, color=REGION_LINE_COLOR, linestyle="--", linewidth=0.8, zorder=5)
+            if name is not None:
+                lat_center = (lat_start + lat_end) / 2.0
+                ax.text(
+                    -0.12, lat_center, name,
+                    transform=ax.get_yaxis_transform(), ha="right", va="center",
+                    fontsize=8, color=REGION_LINE_COLOR,
+                )
 
     ax.set_xticks(days)
     ax.set_xlabel("Forecast day")

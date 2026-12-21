@@ -5,7 +5,7 @@ outlines overlaid (if an --ar-objects file is given).
 Color: single-hue sequential blue ramp (validated per the project's data-viz
 palette: light->dark, colorblind-safe) for the IVT magnitude, with AR object
 boundaries drawn in a contrasting orange so the overlay reads distinctly from
-the fill.
+the fill. Pass --cmap to use a different matplotlib colormap instead.
 """
 
 from __future__ import annotations
@@ -45,8 +45,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--levels", type=float, nargs="+", default=None,
         help="discrete IVT contour levels, kg m-1 s-1 (default: standard AR levels)",
     )
+    p.add_argument(
+        "--cmap", default=None,
+        help="matplotlib colormap name (e.g. viridis, plasma); default: validated blue ramp",
+    )
     p.add_argument("-o", "--output", default=None)
     return p
+
+
+def build_ivt_cmap(cmap_name, n_bins):
+    """Return a discrete (n_bins-color) colormap plus its "over" color.
+
+    With no --cmap, use the validated single-hue blue ramp. With --cmap, resample
+    the named matplotlib colormap into n_bins discrete steps instead.
+    """
+    if cmap_name is None:
+        cmap = LinearSegmentedColormap.from_list("ivt_blue", _IVT_RAMP_COLORS, N=n_bins)
+        over_color = _IVT_RAMP_COLORS[-1]
+    else:
+        cmap = matplotlib.colormaps[cmap_name].resampled(n_bins)
+        over_color = cmap(1.0)
+    cmap.set_under("#ffffff")
+    cmap.set_over(over_color)
+    return cmap
 
 
 def main(argv=None):
@@ -77,9 +98,7 @@ def main(argv=None):
     ax.add_feature(cfeature.STATES, linewidth=0.3, zorder=3)
 
     levels = args.levels or IVT_LEVELS
-    cmap = LinearSegmentedColormap.from_list("ivt_blue", _IVT_RAMP_COLORS, N=len(levels) - 1)
-    cmap.set_under("#ffffff")
-    cmap.set_over(_IVT_RAMP_COLORS[-1])
+    cmap = build_ivt_cmap(args.cmap, len(levels) - 1)
     norm = BoundaryNorm(levels, ncolors=cmap.N)
 
     mesh = ax.pcolormesh(

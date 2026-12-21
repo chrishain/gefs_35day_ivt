@@ -34,6 +34,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lead-hours", type=float, default=0.0)
     p.add_argument("--strong-only", action="store_true", help="use only objects flagged strong in the table")
     p.add_argument("--table", default=None, help="properties CSV; required with --strong-only")
+    p.add_argument(
+        "--cmap", default=None,
+        help="matplotlib colormap name (e.g. viridis, plasma); default: validated blue ramp",
+    )
     p.add_argument("-o", "--output", default=None)
     return p
 
@@ -84,9 +88,10 @@ def main(argv=None):
     ax.add_feature(cfeature.BORDERS, linewidth=0.6, zorder=3)
     ax.add_feature(cfeature.STATES, linewidth=0.3, zorder=3)
 
+    cmap = matplotlib.colormaps[args.cmap] if args.cmap else PROB_CMAP
     mesh = ax.pcolormesh(
         ds["longitude"], ds["latitude"], probability_pct,
-        transform=ccrs.PlateCarree(), cmap=PROB_CMAP, vmin=0, vmax=100, zorder=1,
+        transform=ccrs.PlateCarree(), cmap=cmap, vmin=0, vmax=100, zorder=1,
     )
     cbar = fig.colorbar(mesh, ax=ax, orientation="vertical", shrink=0.75, pad=0.02)
     cbar.set_label("AR probability (% of members)")

@@ -31,7 +31,7 @@ this dataset's icechunk v2 repository format).
 ```bash
 python3.12 -m venv .venv
 ./.venv/bin/pip install "icechunk>=2.5" xarray "zarr>=3" netCDF4 numpy dask pystac gribberish \
-    scipy scikit-image pandas
+    scipy scikit-image pandas cartopy matplotlib
 ```
 
 ## Usage
@@ -96,6 +96,46 @@ Outputs (derived from `--input` by default, override with `--output-raster`
   `(ensemble_member, lead_time, latitude, longitude)` grid as the input
   (0 = no object).
 - `<input>_ar_objects.csv`: one row per kept object.
+
+## Visualization
+
+Two plotting scripts consume the outputs above, both using a validated
+single-hue sequential blue ramp for magnitude (colorblind-safe, light->dark)
+plus a cartopy Lambert Conformal map of North America (coastlines, country
+and state borders).
+
+**`plot_ivt_map.py`** -- static IVT map for one member/lead time, with AR
+object boundaries overlaid in orange:
+
+```bash
+./.venv/bin/python plot_ivt_map.py \
+    --input output/gefs_ivt_na_<init_time>Z.nc \
+    --ar-objects output/gefs_ivt_na_<init_time>Z_ar_objects.nc \
+    --member 0 --lead-hours 120
+```
+
+IVT is drawn with discrete meteorological levels (0, 50, 100, ..., 1000
+kg/m/s) rather than a continuous scale -- most of a real field sits in the
+0-300 range, so even spacing on a continuous scale washes the structure out
+to a near-uniform pale wash; discrete bins keep the low/mid range legible
+while still highlighting AR plumes as the darkest band.
+
+**`plot_ar_probability.py`** -- ensemble AR-probability map (fraction of
+members with an AR object at each gridpoint) for one lead time:
+
+```bash
+./.venv/bin/python plot_ar_probability.py \
+    --ar-objects output/gefs_ivt_na_<init_time>Z_ar_objects.nc \
+    --lead-hours 120
+# or, probability of a *strong* AR only:
+./.venv/bin/python plot_ar_probability.py \
+    --ar-objects output/gefs_ivt_na_<init_time>Z_ar_objects.nc \
+    --lead-hours 120 --strong-only --table output/gefs_ivt_na_<init_time>Z_ar_objects.csv
+```
+
+Gridpoints with 0% probability are left unfilled (transparent) rather than
+colored with the ramp's lightest step, so "no member shows an AR here" reads
+as blank map background instead of a flat colored wash.
 
 ## Cost/performance notes
 

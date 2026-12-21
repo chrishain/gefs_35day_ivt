@@ -163,7 +163,13 @@ plotted-longitude box (so it only picks up the coastline you actually care
 about, not an unrelated one at the same latitude elsewhere in the world) --
 widening the latitude band or longitude range changes which stretch of
 coastline gets averaged, so a very wide box (e.g. including the Aleutians)
-will pull the mean further west than a tighter one.
+will pull the mean further west than a tighter one. `--coastline-lon-min`
+(default -135) additionally floors which vertices count toward that average,
+e.g. to exclude the Aleutians/western Alaska even if `--lon-min` is further
+west.
+
+`--start-day`/`--end-day` (default 0/15) select the plotted forecast
+lead-time range in days.
 
 ## Cost/performance notes
 

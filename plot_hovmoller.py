@@ -9,9 +9,10 @@ then averaged across members) -- the standard way these are read: "what
 fraction of members show an AR crossing this longitude, in this latitude
 band, at this lead time."
 
-Color: single-hue sequential blue ramp (same validated palette as the other
-plotting scripts) by default; pass --cmap for a different matplotlib
-colormap.
+--start-day/--end-day (in days) select the plotted forecast lead-time range
+(default 0-15). Color: single-hue sequential blue ramp (same validated
+palette as the other plotting scripts) by default; pass --cmap for a
+different matplotlib colormap.
 """
 
 from __future__ import annotations
@@ -74,6 +75,13 @@ def build_parser() -> argparse.ArgumentParser:
         "(Natural Earth coastline vertices averaged over --lat-min/--lat-max x the plotted longitude range)",
     )
     p.add_argument(
+        "--coastline-lon-min", type=float, default=-135.0,
+        help="only consider coastline vertices east of this longitude for --mark-coastline "
+        "(default -135, excludes the Aleutians/western Alaska from the average)",
+    )
+    p.add_argument("--start-day", type=float, default=0.0, help="forecast lead-time range to plot, in days")
+    p.add_argument("--end-day", type=float, default=15.0, help="forecast lead-time range to plot, in days")
+    p.add_argument(
         "--cmap", default=None,
         help="matplotlib colormap name (e.g. viridis, plasma); default: validated blue ramp",
     )
@@ -89,9 +97,21 @@ def main(argv=None):
     lon_min = args.lon_min if args.lon_min is not None else float(ds["longitude"].min())
     lon_max = args.lon_max if args.lon_max is not None else float(ds["longitude"].max())
 
+    lead_hours_all = ds["lead_time"].values / np.timedelta64(1, "h")
+    start_hours = args.start_day * 24.0
+    end_hours = args.end_day * 24.0
+    lead_mask = (lead_hours_all >= start_hours) & (lead_hours_all <= end_hours)
+    if not lead_mask.any():
+        raise ValueError(
+            f"No lead times in [{args.start_day}, {args.end_day}] days -- check the range "
+            f"against the dataset's range [{lead_hours_all.min() / 24:.1f}, {lead_hours_all.max() / 24:.1f}] days."
+        )
+
     lat_slice = slice(args.lat_max, args.lat_min)  # latitude is descending in these files
     lon_slice = slice(lon_min, lon_max)  # longitude is ascending in these files
-    obj = ds["ar_object_id"].sel(latitude=lat_slice, longitude=lon_slice)  # (member, lead_time, latitude, longitude)
+    obj = ds["ar_object_id"].isel(lead_time=lead_mask).sel(
+        latitude=lat_slice, longitude=lon_slice
+    )  # (member, lead_time, latitude, longitude)
     if obj.sizes["latitude"] == 0:
         raise ValueError(
             f"No latitude rows in [{args.lat_min}, {args.lat_max}] -- check the band "
@@ -122,7 +142,7 @@ def main(argv=None):
     probability_pct = 100.0 * present_any_lat.mean(axis=member_axis)  # (lead_time, longitude)
     probability_pct = np.where(probability_pct > 0, probability_pct, np.nan)
 
-    lead_hours = ds["lead_time"].values / np.timedelta64(1, "h")
+    lead_hours = obj["lead_time"].values / np.timedelta64(1, "h")
     longitude = obj["longitude"].values
     init_time = np.datetime_as_string(ds["init_time"].values, unit="h")
     n_members = ds.sizes["ensemble_member"]
@@ -140,11 +160,12 @@ def main(argv=None):
             ax.axvline(lon, color="#666666", linestyle="--", linewidth=1.0)
 
     if args.mark_coastline:
-        coast_lon = mean_coastline_longitude(args.lat_min, args.lat_max, lon_min, lon_max)
+        coastline_lon_min = max(lon_min, args.coastline_lon_min)
+        coast_lon = mean_coastline_longitude(args.lat_min, args.lat_max, coastline_lon_min, lon_max)
         if coast_lon is None:
             print(
                 f"No coastline found in [{args.lat_min}, {args.lat_max}]N x "
-                f"[{lon_min}, {lon_max}]E -- skipping --mark-coastline.",
+                f"[{coastline_lon_min}, {lon_max}]E -- skipping --mark-coastline.",
                 flush=True,
             )
         else:
@@ -162,14 +183,18 @@ def main(argv=None):
     kind = "strong-AR" if args.strong_only else "AR"
     ax.set_title(
         f"GEFS ensemble {kind} probability Hovmoeller\n"
-        f"{args.lat_min:.0f}-{args.lat_max:.0f}N, init {init_time}Z, N={n_members} members"
+        f"{args.lat_min:.0f}-{args.lat_max:.0f}N, days {args.start_day:.0f}-{args.end_day:.0f}, "
+        f"init {init_time}Z, N={n_members} members"
     )
 
     output_path = args.output
     if output_path is None:
         base = args.ar_objects[:-3] if args.ar_objects.endswith(".nc") else args.ar_objects
         suffix = "_strong" if args.strong_only else ""
-        output_path = f"{base}_hovmoller{suffix}_lat{int(args.lat_min)}-{int(args.lat_max)}.png"
+        output_path = (
+            f"{base}_hovmoller{suffix}_lat{int(args.lat_min)}-{int(args.lat_max)}"
+            f"_day{int(args.start_day)}-{int(args.end_day)}.png"
+        )
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     fig.savefig(output_path, dpi=150, bbox_inches="tight")
     print(f"Wrote {output_path}")
